@@ -58,6 +58,10 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
+
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[Optional[str]] = mapped_column(Text)
+
     bookings: Mapped[List["Booking"]] = relationship(back_populates="user", foreign_keys="Booking.user_id")
     documents: Mapped[List["UserDocument"]] = relationship(
         back_populates="user", foreign_keys="UserDocument.user_id", cascade="all, delete-orphan"
