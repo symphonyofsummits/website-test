@@ -19,6 +19,8 @@ from app.models.enums import (
     PaymentStatus, StoryStatus, TripCategory, TripScope, UserRole,
 )
 
+from app.models.enums import RentalStatus 
+
 
 def _pg_enum(enum_cls, name):
     return PgEnum(enum_cls, name=name, create_type=False, values_callable=lambda e: [m.value for m in e])
@@ -400,6 +402,45 @@ class GearItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class GearRental(Base):
+    __tablename__ = "gear_rentals"
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True, default=uuid4)
+    rental_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
+    booking_id: Mapped[Optional[UUID]] = mapped_column(PgUUID(as_uuid=True), ForeignKey("bookings.id"))
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    total_rent: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    total_deposit: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    status: Mapped[RentalStatus] = mapped_column(
+        _pg_enum(RentalStatus, "rental_status"), default=RentalStatus.RESERVED
+    )
+    pickup_notes: Mapped[Optional[str]] = mapped_column(Text)
+    return_notes: Mapped[Optional[str]] = mapped_column(Text)
+    damage_charges: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    items: Mapped[List["GearRentalItem"]] = relationship(
+        back_populates="rental", cascade="all, delete-orphan"
+    )
+
+
+class GearRentalItem(Base):
+    __tablename__ = "gear_rental_items"
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True, default=uuid4)
+    rental_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("gear_rentals.id", ondelete="CASCADE")
+    )
+    gear_item_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("gear_items.id"))
+    quantity: Mapped[int] = mapped_column(SmallInteger, default=1)
+    unit_rent: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    unit_deposit: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+
+    rental: Mapped["GearRental"] = relationship(back_populates="items")
+    gear_item: Mapped["GearItem"] = relationship()
+    
 # =========================================================================
 # 6. INSTAGRAM CACHE
 # =========================================================================

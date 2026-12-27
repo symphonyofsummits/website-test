@@ -19,8 +19,11 @@
 
 <!-- API base config (change for prod) -->
 <script>
+  const isLocal = ["127.0.0.1", "localhost"].includes(location.hostname);
   window.SOS_CONFIG = {
-    apiBase: "https://symphonyofsummits-api.onrender.com/api/v1",
+    apiBase: isLocal
+      ? "http://127.0.0.1:8000/api/v1"
+      : "https://symphonyofsummits-api.onrender.com/api/v1",
     whatsapp: "917992422374" // UPDATE with your actual number
   };
 </script>

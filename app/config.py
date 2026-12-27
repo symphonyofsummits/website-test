@@ -1,7 +1,7 @@
 """Centralized settings loaded from .env via pydantic-settings."""
 from functools import lru_cache
 from typing import List
-from pydantic import Field, field_validator
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "Symphony of Summits API"
     APP_ENV: str = "development"
+    APP_BASE_URL: str = "https://symphonyofsummits.com"
     DEBUG: bool = True
     SECRET_KEY: str
     API_V1_PREFIX: str = "/api/v1"
@@ -59,12 +60,16 @@ class Settings(BaseSettings):
     WA_TEMPLATE_LEAD_RECEIVED: str = "lead_received"
     WA_TEMPLATE_PAYMENT_RECEIVED: str = "payment_received"
 
-    # Email
-        # Email
+    # Email (supports gmail, brevo, resend, or generic smtp)
     EMAIL_PROVIDER: str = "gmail"
     BREVO_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
     GMAIL_USER: str = ""
     GMAIL_APP_PASSWORD: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
     EMAIL_FROM: str = "hello@symphonyofsummits.com"
     EMAIL_FROM_NAME: str = "Symphony of Summits"
 

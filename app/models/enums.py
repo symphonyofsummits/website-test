@@ -133,3 +133,13 @@ class GearCategory(str, Enum):
     COOKING = "cooking"
     CLIMBING = "climbing"
     ACCESSORIES = "accessories"
+
+
+class RentalStatus(str, Enum):
+    RESERVED = "reserved"
+    PICKED_UP = "picked_up"
+    IN_USE = "in_use"
+    RETURNED = "returned"
+    OVERDUE = "overdue"
+    DAMAGED = "damaged"
+    CANCELLED = "cancelled"

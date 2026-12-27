@@ -1,13 +1,26 @@
 """FastAPI application entrypoint."""
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.routers import admin, auth, bookings, leads, payments, stories, trips, webhooks
+from app.database import engine, session_scope
+from app.routers import (
+    admin,
+    auth,
+    bookings,
+    gear,
+    leads,
+    payments,
+    stories,
+    trips,
+    webhooks,
+)
+from app.services.booking_expiry import expire_stale_bookings
 
 logging.basicConfig(
     level=logging.INFO if not settings.DEBUG else logging.DEBUG,
@@ -15,12 +28,36 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+_EXPIRY_INTERVAL_SECONDS = 300  # every 5 min
+_EXPIRY_TTL_MINUTES = 30        # release unpaid PENDING bookings older than 30 min
+
+
+async def _booking_expiry_loop() -> None:
+    """Periodically release reserved seats on abandoned PENDING bookings."""
+    await asyncio.sleep(60)  # let startup / reload settle first
+    while True:
+        try:
+            async with session_scope() as db:
+                await expire_stale_bookings(db, ttl_minutes=_EXPIRY_TTL_MINUTES)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Stale booking expiry tick failed")
+        await asyncio.sleep(_EXPIRY_INTERVAL_SECONDS)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting %s in %s mode", settings.APP_NAME, settings.APP_ENV)
-    yield
-    logger.info("Shutting down")
+    expiry_task = asyncio.create_task(_booking_expiry_loop())
+    try:
+        yield
+    finally:
+        expiry_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await expiry_task
+        await engine.dispose()
+        logger.info("Shutting down")
 
 
 app = FastAPI(
@@ -70,6 +107,8 @@ app.include_router(leads.router, prefix=api)
 app.include_router(stories.router, prefix=api)
 app.include_router(webhooks.router, prefix=api)
 app.include_router(admin.router, prefix=api)
+app.include_router(gear.router, prefix=api)
+app.include_router(gear.admin_router, prefix=api)
 
 
 @app.get("/", include_in_schema=False)

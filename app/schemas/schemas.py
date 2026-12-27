@@ -4,11 +4,12 @@ from decimal import Decimal
 from typing import Any, List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator,model_validator
+
 
 from app.models.enums import (
     BatchStatus, BookingStatus, Difficulty, Gender, IdProofType, LeadSource,
-    LeadStatus, PaymentMethod, PaymentStatus, TripCategory, TripScope, UserRole,
+    LeadStatus, PaymentMethod, PaymentStatus, TripCategory, TripScope, UserRole,GearCategory,RentalStatus
 )
 
 
@@ -155,6 +156,40 @@ class TripCreate(BaseModel):
     highlights: Optional[List[str]] = None
     is_published: bool = False
     is_featured: bool = False
+
+
+class TripUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    category: Optional[TripCategory] = None
+    scope: Optional[TripScope] = None
+    difficulty: Optional[Difficulty] = None
+    region: Optional[str] = None
+    country: Optional[str] = None
+    state: Optional[str] = None
+    base_camp: Optional[str] = None
+    duration_days: Optional[int] = Field(None, gt=0, le=60)
+    duration_nights: Optional[int] = Field(None, ge=0, le=60)
+    max_altitude_m: Optional[int] = None
+    trek_distance_km: Optional[Decimal] = None
+    base_price: Optional[Decimal] = Field(None, ge=0)
+    discount_pct: Optional[Decimal] = Field(None, ge=0, le=100)
+    advance_amount: Optional[Decimal] = Field(None, ge=0)
+    gst_pct: Optional[Decimal] = Field(None, ge=0, le=100)
+    short_description: Optional[str] = None
+    overview_md: Optional[str] = None
+    itinerary: Optional[Any] = None
+    inclusions: Optional[List[str]] = None
+    exclusions: Optional[List[str]] = None
+    things_to_carry: Optional[List[str]] = None
+    highlights: Optional[List[str]] = None
+    faqs: Optional[Any] = None
+    cover_image: Optional[str] = None
+    gallery: Optional[List[str]] = None
+    is_featured: Optional[bool] = None
+    is_published: Optional[bool] = None
 
 
 class TripFilter(BaseModel):
@@ -359,3 +394,119 @@ class WhatsAppWebhookIn(BaseModel):
 class MessageOut(BaseModel):
     message: str
     detail: Optional[str] = None
+
+
+
+# ---------------- GEAR ----------------
+class GearItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sku: str = Field(..., min_length=2, max_length=40)
+    name: str = Field(..., min_length=2, max_length=160)
+    category: GearCategory
+    brand: Optional[str] = Field(None, max_length=80)
+    description: Optional[str] = None
+    size: Optional[str] = Field(None, max_length=20)
+    color: Optional[str] = Field(None, max_length=40)
+    daily_rent: Decimal = Field(..., ge=0)
+    weekly_rent: Optional[Decimal] = Field(None, ge=0)
+    deposit: Decimal = Field(..., ge=0)
+    total_stock: int = Field(..., ge=0, le=5000)
+    available_stock: Optional[int] = Field(None, ge=0, le=5000)
+    image_urls: Optional[List[str]] = None
+    is_active: bool = True
+
+
+class GearItemUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(None, min_length=2, max_length=160)
+    category: Optional[GearCategory] = None
+    brand: Optional[str] = Field(None, max_length=80)
+    description: Optional[str] = None
+    size: Optional[str] = Field(None, max_length=20)
+    color: Optional[str] = Field(None, max_length=40)
+    daily_rent: Optional[Decimal] = Field(None, ge=0)
+    weekly_rent: Optional[Decimal] = Field(None, ge=0)
+    deposit: Optional[Decimal] = Field(None, ge=0)
+    total_stock: Optional[int] = Field(None, ge=0, le=5000)
+    available_stock: Optional[int] = Field(None, ge=0, le=5000)
+    image_urls: Optional[List[str]] = None
+    is_active: Optional[bool] = None
+
+
+class GearItemOut(ORMBase):
+    id: UUID
+    sku: str
+    name: str
+    category: GearCategory
+    brand: Optional[str] = None
+    description: Optional[str] = None
+    size: Optional[str] = None
+    color: Optional[str] = None
+    daily_rent: Decimal
+    weekly_rent: Optional[Decimal] = None
+    deposit: Decimal
+    total_stock: int
+    available_stock: int
+    image_urls: Optional[List[str]] = None
+    is_active: bool
+    created_at: datetime
+
+
+class GearRentalItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gear_item_id: UUID
+    quantity: int = Field(..., ge=1, le=20)
+
+
+class GearRentalCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: List[GearRentalItemIn] = Field(..., min_length=1, max_length=20)
+    start_date: date
+    end_date: date
+    booking_id: Optional[UUID] = None
+    pickup_notes: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _validate_dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        if self.start_date < date.today():
+            raise ValueError("start_date cannot be in the past")
+        return self
+
+
+class GearRentalItemOut(ORMBase):
+    id: UUID
+    gear_item_id: UUID
+    quantity: int
+    unit_rent: Decimal
+    unit_deposit: Decimal
+
+
+class GearRentalOut(ORMBase):
+    id: UUID
+    rental_code: str
+    user_id: UUID
+    booking_id: Optional[UUID] = None
+    start_date: date
+    end_date: date
+    total_rent: Decimal
+    total_deposit: Decimal
+    status: RentalStatus
+    pickup_notes: Optional[str] = None
+    return_notes: Optional[str] = None
+    damage_charges: Decimal
+    created_at: datetime
+    items: List[GearRentalItemOut] = []
+
+
+class GearRentalStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: RentalStatus
+    return_notes: Optional[str] = None
+    damage_charges: Optional[Decimal] = Field(None, ge=0)

@@ -1,43 +1,59 @@
 """
 Core booking engine — the heart of the app.
-Uses the DB's reserve_seats() function for ACID seat inventory.
+Uses the DB's reserve_seats() / confirm_seats() / release_seats() functions
+plus row-level FOR UPDATE locks in a fixed order: Booking -> Batch -> Coupon.
 """
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import Optional
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Batch, Booking, Coupon, Traveller, Trip, User
 from app.models.enums import BookingStatus, LeadSource
-from app.schemas.schemas import BookingCreate, TravellerIn
+from app.schemas.schemas import BookingCreate
 
 logger = logging.getLogger(__name__)
 
+_TWO_DP = Decimal("0.01")
+_SMALLINT_MAX = 32767
+
+
+def _to_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _validate_seats(seats: int) -> None:
+    if seats <= 0 or seats > _SMALLINT_MAX:
+        raise HTTPException(400, "Invalid seat count")
+
 
 async def _reserve_seats_atomic(db: AsyncSession, batch_id: UUID, seats: int) -> bool:
-    """Call Postgres reserve_seats() which does SELECT ... FOR UPDATE."""
+    """Call Postgres reserve_seats(uuid, smallint) which does SELECT ... FOR UPDATE."""
+    _validate_seats(seats)
     result = await db.execute(
-        text("SELECT reserve_seats(:bid, :seats)"),
+        text("SELECT reserve_seats(CAST(:bid AS uuid), CAST(:seats AS smallint))"),
         {"bid": str(batch_id), "seats": seats},
     )
     return bool(result.scalar())
 
 
 async def _release_seats_atomic(db: AsyncSession, batch_id: UUID, seats: int) -> None:
+    _validate_seats(seats)
     await db.execute(
-        text("SELECT release_seats(:bid, :seats)"),
+        text("SELECT release_seats(CAST(:bid AS uuid), CAST(:seats AS smallint))"),
         {"bid": str(batch_id), "seats": seats},
     )
 
 
 async def _confirm_seats_atomic(db: AsyncSession, batch_id: UUID, seats: int) -> None:
+    _validate_seats(seats)
     await db.execute(
-        text("SELECT confirm_seats(:bid, :seats)"),
+        text("SELECT confirm_seats(CAST(:bid AS uuid), CAST(:seats AS smallint))"),
         {"bid": str(batch_id), "seats": seats},
     )
 
@@ -45,30 +61,61 @@ async def _confirm_seats_atomic(db: AsyncSession, batch_id: UUID, seats: int) ->
 async def _apply_coupon(
     db: AsyncSession, coupon_code: str, base_amount: Decimal, user_id: UUID
 ) -> tuple[Optional[Coupon], Decimal]:
-    """Returns (coupon_or_none, discount_amount). Raises if invalid."""
+    """Returns (coupon, discount_amount). Locks coupon row to prevent overuse races."""
+    code = coupon_code.strip().upper()
     coupon = (
-        await db.execute(select(Coupon).where(Coupon.code == coupon_code.upper(), Coupon.is_active.is_(True)))
+        await db.execute(
+            select(Coupon)
+            .where(Coupon.code == code, Coupon.is_active.is_(True))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
     if not coupon:
-        raise HTTPException(400, f"Coupon '{coupon_code}' is invalid")
+        raise HTTPException(400, f"Coupon '{coupon_code.strip()}' is invalid")
+
     now = datetime.now(timezone.utc)
-    if coupon.valid_from and now < coupon.valid_from:
+    if coupon.valid_from is not None and now < _to_utc(coupon.valid_from):
         raise HTTPException(400, "Coupon not yet active")
-    if coupon.valid_until and now > coupon.valid_until:
+    if coupon.valid_until is not None and now > _to_utc(coupon.valid_until):
         raise HTTPException(400, "Coupon has expired")
-    if coupon.min_order_value and base_amount < coupon.min_order_value:
+    if coupon.min_order_value is not None and base_amount < Decimal(str(coupon.min_order_value)):
         raise HTTPException(400, f"Minimum order ₹{coupon.min_order_value} required for this coupon")
-    if coupon.usage_limit and coupon.used_count >= coupon.usage_limit:
+    if coupon.usage_limit is not None and coupon.used_count >= coupon.usage_limit:
         raise HTTPException(400, "Coupon usage limit reached")
 
-    if coupon.discount_type == "percent":
-        discount = (base_amount * coupon.discount_value / Decimal("100")).quantize(Decimal("0.01"))
-        if coupon.max_discount:
-            discount = min(discount, coupon.max_discount)
+    discount_type = (
+        coupon.discount_type.value
+        if hasattr(coupon.discount_type, "value")
+        else str(coupon.discount_type)
+    )
+    if discount_type.lower() == "percent":
+        discount = (
+            base_amount * Decimal(str(coupon.discount_value)) / Decimal("100")
+        ).quantize(_TWO_DP)
+        if coupon.max_discount is not None:
+            discount = min(discount, Decimal(str(coupon.max_discount)).quantize(_TWO_DP))
     else:
-        discount = Decimal(coupon.discount_value)
+        discount = Decimal(str(coupon.discount_value)).quantize(_TWO_DP)
 
-    return coupon, min(discount, base_amount)
+    discount = max(Decimal("0.00"), min(discount, base_amount))
+    return coupon, discount
+
+
+async def _release_coupon_if_used(db: AsyncSession, coupon_id: Optional[UUID]) -> None:
+    """Decrement coupon.used_count when an unpaid PENDING booking is cancelled/expired."""
+    if not coupon_id:
+        return
+    coupon = (
+        await db.execute(
+            select(Coupon)
+            .where(Coupon.id == coupon_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if coupon and coupon.used_count > 0:
+        coupon.used_count -= 1
 
 
 async def create_booking(
@@ -80,41 +127,47 @@ async def create_booking(
 ) -> Booking:
     """
     Atomic booking creation:
-    1. Lock batch row & reserve seats (SELECT FOR UPDATE inside DB function)
-    2. Price out base + discount + GST
-    3. Create booking + travellers
-    4. Return — payment is a separate step
+    1. Validate batch + trip existence
+    2. Lock batch row & reserve seats (SELECT FOR UPDATE inside DB function)
+    3. Lock & apply coupon (if any), price out base + discount + GST
+    4. Create booking + travellers (payment is a separate step)
     """
     seats = len(payload.travellers)
+    _validate_seats(seats)
 
-    # Fetch batch + trip (locked read is in reserve_seats; this is just for display + pricing)
     batch = (
         await db.execute(select(Batch).where(Batch.id == payload.batch_id))
     ).scalar_one_or_none()
     if not batch:
         raise HTTPException(404, "Batch not found")
 
-    trip = (await db.execute(select(Trip).where(Trip.id == batch.trip_id))).scalar_one()
+    trip = (
+        await db.execute(select(Trip).where(Trip.id == batch.trip_id))
+    ).scalar_one_or_none()
+    if not trip:
+        raise HTTPException(404, "Trip not found")
 
-    # Reserve seats atomically
+    # Lock order: Batch -> Coupon
     reserved = await _reserve_seats_atomic(db, batch.id, seats)
     if not reserved:
         raise HTTPException(409, "Not enough seats available in this batch")
 
-    # Pricing
-    unit_price = Decimal(batch.price_override or trip.base_price)
-    base_amount = (unit_price * seats).quantize(Decimal("0.01"))
+    unit_price = Decimal(
+        str(batch.price_override if batch.price_override is not None else trip.base_price)
+    )
+    base_amount = (unit_price * seats).quantize(_TWO_DP)
 
-    discount_amount = Decimal("0")
+    discount_amount = Decimal("0.00")
     coupon_id = None
-    if payload.coupon_code:
+    if payload.coupon_code and payload.coupon_code.strip():
         coupon, discount_amount = await _apply_coupon(db, payload.coupon_code, base_amount, user.id)
         coupon_id = coupon.id
         coupon.used_count += 1
 
-    taxable = base_amount - discount_amount
-    gst_amount = (taxable * trip.gst_pct / Decimal("100")).quantize(Decimal("0.01"))
-    total_amount = (taxable + gst_amount).quantize(Decimal("0.01"))
+    taxable = max(base_amount - discount_amount, Decimal("0.00"))
+    gst_pct = Decimal(str(trip.gst_pct if trip.gst_pct is not None else 0))
+    gst_amount = (taxable * gst_pct / Decimal("100")).quantize(_TWO_DP)
+    total_amount = (taxable + gst_amount).quantize(_TWO_DP)
 
     booking = Booking(
         user_id=user.id,
@@ -125,7 +178,7 @@ async def create_booking(
         discount_amount=discount_amount,
         gst_amount=gst_amount,
         total_amount=total_amount,
-        advance_paid=Decimal("0"),
+        advance_paid=Decimal("0.00"),
         balance_due=total_amount,
         status=BookingStatus.PENDING,
         coupon_id=coupon_id,
@@ -137,53 +190,115 @@ async def create_booking(
     db.add(booking)
     await db.flush()  # get booking.id
 
+    # Guarantee exactly one lead traveller (first explicit is_lead, else index 0)
+    lead_idx = next((i for i, tv in enumerate(payload.travellers) if tv.is_lead), 0)
+
     for i, tv in enumerate(payload.travellers):
-        db.add(Traveller(
-            booking_id=booking.id,
-            is_lead=(i == 0) or tv.is_lead,
-            full_name=tv.full_name,
-            age=tv.age,
-            gender=tv.gender,
-            phone=tv.phone,
-            email=tv.email,
-            id_proof_type=tv.id_proof_type,
-            id_proof_number=tv.id_proof_number,
-            medical_conditions=tv.medical_conditions,
-            blood_group=tv.blood_group,
-            emergency_contact_name=tv.emergency_contact_name,
-            emergency_contact_phone=tv.emergency_contact_phone,
-        ))
+        db.add(
+            Traveller(
+                booking_id=booking.id,
+                is_lead=(i == lead_idx),
+                full_name=tv.full_name,
+                age=tv.age,
+                gender=tv.gender,
+                phone=tv.phone,
+                email=tv.email,
+                id_proof_type=tv.id_proof_type,
+                id_proof_number=tv.id_proof_number,
+                medical_conditions=tv.medical_conditions,
+                blood_group=tv.blood_group,
+                emergency_contact_name=tv.emergency_contact_name,
+                emergency_contact_phone=tv.emergency_contact_phone,
+            )
+        )
 
     await db.flush()
     return booking
 
 
 async def confirm_booking(db: AsyncSession, booking: Booking, paid_amount: Decimal) -> Booking:
-    """Called after a successful payment — moves reserved → booked, confirms the booking."""
-    booking.advance_paid = (booking.advance_paid or Decimal("0")) + paid_amount
-    booking.balance_due = max(booking.total_amount - booking.advance_paid, Decimal("0"))
+    """Locks booking row, records payment, and moves reserved -> booked once advance is covered."""
+    paid = Decimal(str(paid_amount)).quantize(_TWO_DP)
+    if paid <= Decimal("0.00"):
+        raise HTTPException(400, "Payment amount must be greater than 0")
 
-    # Only flip to CONFIRMED when at least the advance is covered
-    trip = (await db.execute(select(Trip).where(Trip.id == booking.trip_id))).scalar_one()
-    if booking.advance_paid >= trip.advance_amount and booking.status == BookingStatus.PENDING:
-        booking.status = BookingStatus.CONFIRMED
-        booking.confirmed_at = datetime.now(timezone.utc)
-        await _confirm_seats_atomic(db, booking.batch_id, booking.travellers_count)
-    return booking
+    locked = (
+        await db.execute(
+            select(Booking)
+            .where(Booking.id == booking.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not locked:
+        raise HTTPException(404, "Booking not found")
+
+    current = BookingStatus(locked.status)
+    if current == BookingStatus.CANCELLED:
+        raise HTTPException(409, "Cannot confirm a cancelled booking")
+
+    locked.advance_paid = (Decimal(str(locked.advance_paid or 0)) + paid).quantize(_TWO_DP)
+    locked.balance_due = max(
+        Decimal(str(locked.total_amount)) - locked.advance_paid, Decimal("0.00")
+    ).quantize(_TWO_DP)
+
+    trip = (
+        await db.execute(select(Trip).where(Trip.id == locked.trip_id))
+    ).scalar_one_or_none()
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+
+    # Cap required advance at total_amount so a discounted booking paid in full still confirms
+    configured_advance = Decimal(
+        str(trip.advance_amount if trip.advance_amount is not None else 0)
+    )
+    required_advance = min(configured_advance, Decimal(str(locked.total_amount)))
+
+    if current == BookingStatus.PENDING and locked.advance_paid >= required_advance:
+        await _confirm_seats_atomic(db, locked.batch_id, locked.travellers_count)
+        locked.status = BookingStatus.CONFIRMED
+        locked.confirmed_at = datetime.now(timezone.utc)
+
+    await db.flush()
+    return locked
 
 
 async def cancel_booking(db: AsyncSession, booking: Booking, reason: str = "") -> Booking:
-    """Release seats and mark booking cancelled. Refund is a separate flow."""
-    if booking.status == BookingStatus.CANCELLED:
-        raise HTTPException(400, "Booking already cancelled")
-    if booking.status == BookingStatus.PENDING:
-        await _release_seats_atomic(db, booking.batch_id, booking.travellers_count)
-    else:
-        # Was confirmed → decrement booked_seats
-        batch = (await db.execute(select(Batch).where(Batch.id == booking.batch_id))).scalar_one()
-        batch.booked_seats = max(batch.booked_seats - booking.travellers_count, 0)
+    """Locks booking (and batch/coupon as needed), releases seats once, and marks cancelled."""
+    locked = (
+        await db.execute(
+            select(Booking)
+            .where(Booking.id == booking.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not locked:
+        raise HTTPException(404, "Booking not found")
 
-    booking.status = BookingStatus.CANCELLED
-    booking.cancelled_at = datetime.now(timezone.utc)
-    booking.cancellation_reason = reason
-    return booking
+    current = BookingStatus(locked.status)
+    if current == BookingStatus.CANCELLED:
+        raise HTTPException(400, "Booking already cancelled")
+
+    if current == BookingStatus.PENDING:
+        await _release_seats_atomic(db, locked.batch_id, locked.travellers_count)
+        await _release_coupon_if_used(db, locked.coupon_id)
+    elif current == BookingStatus.CONFIRMED:
+        batch = (
+            await db.execute(
+                select(Batch)
+                .where(Batch.id == locked.batch_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if batch:
+            batch.booked_seats = max(batch.booked_seats - locked.travellers_count, 0)
+    else:
+        raise HTTPException(409, f"Cannot cancel a booking in '{current.value}' state")
+
+    locked.status = BookingStatus.CANCELLED
+    locked.cancelled_at = datetime.now(timezone.utc)
+    locked.cancellation_reason = (reason or "").strip()
+    await db.flush()
+    return locked
