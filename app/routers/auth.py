@@ -1,7 +1,7 @@
 """Auth: signup, login, refresh, me."""
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,12 +19,17 @@ from app.security import (
     hash_password,
     verify_password,
 )
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/signup", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-async def signup(payload: SignupIn, db: AsyncSession = Depends(get_db)):
+async def signup(
+    payload: SignupIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     existing_rows = (
         await db.execute(
             select(User).where(
@@ -54,6 +59,16 @@ async def signup(payload: SignupIn, db: AsyncSession = Depends(get_db)):
             raise HTTPException(status.HTTP_409_CONFLICT, "Phone number already registered")
         raise HTTPException(status.HTTP_409_CONFLICT, "Email or phone already registered")
 
+    await record_audit(
+        db,
+        action="auth.signup",
+        user_id=user.id,
+        entity="users",
+        entity_id=user.id,
+        after_data={"email": str(user.email), "role": user.role.value},
+        request=request,
+    )
+
     return TokenOut(
         access_token=create_access_token(user.id),
         refresh_token=create_refresh_token(user.id),
@@ -62,20 +77,57 @@ async def signup(payload: SignupIn, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenOut)
-async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
+async def login(
+    payload: LoginIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    email_norm = str(payload.email).strip().lower()
     user = (
-        await db.execute(
-            select(User).where(User.email == payload.email, User.is_active.is_(True))
-        )
+        await db.execute(select(User).where(User.email == payload.email))
     ).scalar_one_or_none()
+
     if (
         not user
         or not user.password_hash
         or not verify_password(payload.password, user.password_hash)
     ):
+        await record_audit(
+            db,
+            action="auth.login_failed",
+            user_id=user.id if user else None,
+            entity="users",
+            entity_id=user.id if user else None,
+            after_data={"email": email_norm, "reason": "bad_credentials"},
+            request=request,
+        )
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Invalid email or password"
         )
+
+    if not user.is_active:
+        await record_audit(
+            db,
+            action="auth.login_failed",
+            user_id=user.id,
+            entity="users",
+            entity_id=user.id,
+            after_data={"email": email_norm, "reason": "inactive"},
+            request=request,
+        )
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Invalid email or password"
+        )
+
+    await record_audit(
+        db,
+        action="auth.login",
+        user_id=user.id,
+        entity="users",
+        entity_id=user.id,
+        after_data={"email": email_norm, "role": user.role.value},
+        request=request,
+    )
 
     return TokenOut(
         access_token=create_access_token(user.id),
@@ -85,7 +137,11 @@ async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=TokenOut)
-async def refresh(payload: RefreshIn, db: AsyncSession = Depends(get_db)):
+async def refresh(
+    payload: RefreshIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     data = decode_token(payload.refresh_token)
     if data.get("type") != "refresh":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not a refresh token")
@@ -101,6 +157,15 @@ async def refresh(payload: RefreshIn, db: AsyncSession = Depends(get_db)):
     ).scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+
+    await record_audit(
+        db,
+        action="auth.refresh",
+        user_id=user.id,
+        entity="users",
+        entity_id=user.id,
+        request=request,
+    )
 
     return TokenOut(
         access_token=create_access_token(user.id),

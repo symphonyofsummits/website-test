@@ -132,6 +132,12 @@
   .inline-form label { display: grid; gap: 3px; font-size: 11px; font-weight: 600; color: #374151; }
   .mini-select { padding: 5px 8px; font-size: 12px; }
 
+  .detail-drawer {
+    padding: 16px 18px; border-top: 1px solid var(--border); background: #f8fafc;
+  }
+  .detail-drawer h4 { margin: 14px 0 6px; font-size: 13px; color: #1f2937; }
+  .detail-list { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+
   .toast {
     position: fixed; bottom: 20px; right: 20px; background: #111827; color: #fff;
     padding: 11px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none;
@@ -147,11 +153,11 @@
   <div class="login-card">
     <div class="kicker">Symphony of Summits</div>
     <h2>Admin Console</h2>
-    <p class="muted" style="margin:6px 0 0">Sign in with an admin account to manage payments, manifests, trips, and gear.</p>
+    <p class="muted" style="margin:6px 0 0">Sign in with an admin account to manage payments, manifests, trips, gear, and users.</p>
     <form id="loginForm">
       <div class="field">
         <label for="loginEmail">Admin email</label>
-        <input id="loginEmail" type="email" required placeholder="admin@symphonyofsummits.com" autocomplete="email">
+        <input id="loginEmail" type="email" required placeholder="symphonyofsummits@gmail.com" autocomplete="email">
       </div>
       <div class="field">
         <label for="loginPass">Password</label>
@@ -191,6 +197,7 @@
       <button type="button" class="tab" data-tab="leads">Leads / Quotes</button>
       <button type="button" class="tab" data-tab="trips">Trips &amp; Batches</button>
       <button type="button" class="tab" data-tab="gear">Gear &amp; Rentals</button>
+      <button type="button" class="tab" data-tab="users">Users &amp; Signups</button>
     </nav>
 
     <!-- PAYMENTS -->
@@ -294,6 +301,24 @@
         <div class="table-wrap" id="rentalsWrap"></div>
       </div>
     </section>
+
+    <!-- USERS & SIGNUPS -->
+    <section id="tab-users" class="panel" style="display:none">
+      <div class="toolbar">
+        <div class="pills" id="userFilterPills">
+          <button type="button" class="pill active" data-status="all">All Users</button>
+          <button type="button" class="pill" data-status="active">Active</button>
+          <button type="button" class="pill" data-status="inactive">Deactivated</button>
+          <button type="button" class="pill" data-status="deleted">Soft-Deleted</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="userSearch" type="search" placeholder="Search name, email, phone…" style="padding:6px 10px;font-size:13px;width:210px">
+          <button type="button" class="btn btn-ghost btn-sm" id="refreshUsersBtn">Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="usersWrap"></div>
+      <div class="detail-drawer" id="userDetailDrawer" style="display:none"></div>
+    </section>
   </main>
 </div>
 
@@ -314,6 +339,7 @@ const state = {
   payStatus: "processing",
   bookStatus: "",
   leadStatus: "",
+  userStatus: "all",
   bookingsCache: [],
   expandedBookingIds: new Set(),
   expandedTripId: null,
@@ -357,7 +383,7 @@ const badgeCls = (s) => {
   const v = String(s || "").toLowerCase();
   if (["confirmed", "success", "published", "active", "returned", "open", "converted"].includes(v)) return "b-green";
   if (["processing", "pending", "new", "draft", "reserved", "picked_up", "in_use", "filling_fast", "few_seats_left", "contacted", "qualified", "quoted"].includes(v)) return "b-amber";
-  if (["cancelled", "failed", "rejected", "inactive", "sold_out", "lost", "spam", "overdue", "damaged", "no_show"].includes(v)) return "b-red";
+  if (["cancelled", "failed", "rejected", "inactive", "deactivated", "sold_out", "lost", "spam", "overdue", "damaged", "no_show"].includes(v)) return "b-red";
   if (["completed", "refunded", "partially_refunded"].includes(v)) return "b-blue";
   return "b-slate";
 };
@@ -494,7 +520,7 @@ document.querySelectorAll(".tab").forEach((btn) => {
     const name = btn.dataset.tab;
     state.activeTab = name;
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === btn));
-    ["payments", "bookings", "leads", "trips", "gear"].forEach((id) => {
+    ["payments", "bookings", "leads", "trips", "gear", "users"].forEach((id) => {
       document.getElementById(`tab-${id}`).style.display = id === name ? "block" : "none";
     });
     loadTab(name);
@@ -507,6 +533,7 @@ async function loadTab(name) {
   if (name === "leads") return loadLeads();
   if (name === "trips") return loadTrips();
   if (name === "gear") return loadGear();
+  if (name === "users") return loadUsers();
 }
 
 /* ---------- PAYMENTS ---------- */
@@ -1252,6 +1279,138 @@ document.getElementById("rentalsWrap").addEventListener("click", async (e) => {
 });
 
 document.getElementById("refreshGearBtn").addEventListener("click", loadGear);
+
+/* ---------- USERS & SIGNUPS ---------- */
+async function loadUsers() {
+  const wrap = document.getElementById("usersWrap");
+  const q = (document.getElementById("userSearch").value || "").trim();
+  const params = new URLSearchParams({ status: state.userStatus || "all" });
+  if (q) params.set("q", q);
+  wrap.innerHTML = `<div class="empty">Loading users…</div>`;
+  try {
+    const rows = await api(`/admin/users?${params.toString()}`);
+    if (!rows.length) {
+      wrap.innerHTML = `<div class="empty">No users match this filter.</div>`;
+      return;
+    }
+    wrap.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Last Login</th>
+            <th>Treks</th>
+            <th>Gear</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((u) => `
+            <tr>
+              <td>
+                <strong>${esc(u.full_name || "—")}</strong>
+                <div class="muted">${esc(u.email)}${u.phone ? ` · ${esc(u.phone)}` : ""}</div>
+              </td>
+              <td><span class="badge b-slate">${esc(labelize(u.role))}</span></td>
+              <td>
+                <span class="badge ${u.is_active ? "b-green" : "b-red"}">${u.is_active ? "Active" : "Deactivated"}</span>
+                ${u.deleted_at ? `<div class="muted">Deleted ${esc(fmtDate(u.deleted_at))}</div>` : ""}
+              </td>
+              <td class="muted">${u.last_login_at ? `${esc(fmtDateTime(u.last_login_at))} (${esc(u.login_count)})` : "Never"}</td>
+              <td>${esc(u.bookings_count)} <span class="muted">(${esc(u.confirmed_bookings_count)} conf.)</span></td>
+              <td>${esc(u.rentals_count)}</td>
+              <td>
+                <div class="actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-user-view="${esc(u.id)}">View</button>
+                  <button type="button" class="btn ${u.is_active ? "btn-red" : "btn-green"} btn-sm" data-user-toggle="${esc(u.id)}" data-active="${u.is_active ? "1" : "0"}">
+                    ${u.is_active ? "Deactivate" : "Activate"}
+                  </button>
+                </div>
+              </td>
+            </tr>`).join("")}
+        </tbody>
+      </table>`;
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty err-text">${esc(err.message)}</div>`;
+  }
+}
+
+async function viewUserDetail(userId) {
+  const drawer = document.getElementById("userDetailDrawer");
+  drawer.style.display = "block";
+  drawer.innerHTML = `<div class="muted">Loading user details…</div>`;
+  try {
+    const d = await api(`/admin/users/${encodeURIComponent(userId)}`);
+    const bRows = (d.bookings || []).length
+      ? d.bookings.map((b) => `<li><strong class="mono">${esc(b.booking_code)}</strong> — ${esc(b.trip_title || "—")} <span class="badge ${badgeCls(b.status)}">${esc(labelize(b.status))}</span> · ${inr(b.advance_paid)} / ${inr(b.total_amount)}</li>`).join("")
+      : `<li class="muted">No trek bookings.</li>`;
+    const rRows = (d.rentals || []).length
+      ? d.rentals.map((r) => `<li><strong class="mono">${esc(r.rental_code)}</strong> — ${esc(r.items_summary || "Gear")} <span class="badge ${badgeCls(r.status)}">${esc(labelize(r.status))}</span></li>`).join("")
+      : `<li class="muted">No gear rentals.</li>`;
+    const aRows = (d.auth_events || []).length
+      ? d.auth_events.map((ev) => `<li><span class="mono">${esc(ev.action)}</span> · ${esc(ev.ip_address || "—")} · ${esc(fmtDateTime(ev.created_at))}</li>`).join("")
+      : `<li class="muted">No login events recorded yet.</li>`;
+    drawer.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+          <h3>${esc(d.user.full_name || "—")}</h3>
+          <div class="muted">${esc(d.user.email)}${d.user.phone ? ` · ${esc(d.user.phone)}` : ""} · Joined ${esc(fmtDate(d.user.created_at))}</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="closeUserDetailBtn">Close</button>
+      </div>
+      <h4>Treks (${(d.bookings || []).length})</h4>
+      <ul class="detail-list">${bRows}</ul>
+      <h4>Gear Rentals (${(d.rentals || []).length})</h4>
+      <ul class="detail-list">${rRows}</ul>
+      <h4>Recent Logins &amp; Auth Events (${(d.auth_events || []).length})</h4>
+      <ul class="detail-list">${aRows}</ul>`;
+    document.getElementById("closeUserDetailBtn").addEventListener("click", () => {
+      drawer.style.display = "none";
+    });
+  } catch (err) {
+    drawer.innerHTML = `<div class="err-text">${esc(err.message)}</div>`;
+  }
+}
+
+document.getElementById("usersWrap").addEventListener("click", async (e) => {
+  const viewBtn = e.target.closest("[data-user-view]");
+  if (viewBtn) return viewUserDetail(viewBtn.dataset.userView);
+
+  const togBtn = e.target.closest("[data-user-toggle]");
+  if (togBtn) {
+    const id = togBtn.dataset.userToggle;
+    const nextActive = togBtn.dataset.active !== "1";
+    if (!nextActive && !confirm("Deactivate this user account?")) return;
+    togBtn.disabled = true;
+    try {
+      await api(`/admin/users/${encodeURIComponent(id)}/status`, {
+        method: "PATCH",
+        body: { is_active: nextActive },
+      });
+      toast(nextActive ? "User activated." : "User deactivated.");
+      await loadUsers();
+    } catch (err) {
+      toast("Update failed: " + err.message);
+      togBtn.disabled = false;
+    }
+  }
+});
+
+document.getElementById("userFilterPills").addEventListener("click", (e) => {
+  const pill = e.target.closest("[data-status]");
+  if (!pill) return;
+  state.userStatus = pill.dataset.status;
+  document.querySelectorAll("#userFilterPills .pill").forEach((p) => p.classList.toggle("active", p === pill));
+  loadUsers();
+});
+
+document.getElementById("userSearch").addEventListener("input", () => {
+  clearTimeout(window._sosUserSearchTimer);
+  window._sosUserSearchTimer = setTimeout(loadUsers, 250);
+});
+document.getElementById("refreshUsersBtn").addEventListener("click", loadUsers);
 
 /* ---------- INIT ---------- */
 document.getElementById("envLabel").textContent = API_BASE.includes("127.0.0.1") || API_BASE.includes("localhost") ? "LOCAL API" : "PROD API";
