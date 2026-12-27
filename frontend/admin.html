@@ -259,7 +259,31 @@
     <section id="tab-trips" class="panel" style="display:none">
       <div class="toolbar">
         <strong>Trips &amp; Departure Batches</strong>
-        <button type="button" class="btn btn-ghost btn-sm" id="refreshTripsBtn">Refresh</button>
+        <div class="actions">
+          <button type="button" class="btn btn-sm" id="toggleTripFormBtn">+ Add Trek</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="refreshTripsBtn">Refresh</button>
+        </div>
+      </div>
+      <div class="gear-create-box" id="tripCreateBox" style="display:none">
+        <form class="inline-form" id="createTripForm">
+          <label>Title * <input name="title" required minlength="3" maxlength="160" placeholder="Kedarkantha Winter Trek" style="width:185px"></label>
+          <label>Slug * <input name="slug" required minlength="3" maxlength="160" placeholder="kedarkantha-winter-trek" style="width:170px"></label>
+          <label>Category * <input name="category" required value="trek" style="width:95px"></label>
+          <label>Scope *
+            <select name="scope">
+              <option value="domestic" selected>Domestic</option>
+              <option value="international">International</option>
+            </select>
+          </label>
+          <label>Country * <input name="country" required value="India" style="width:95px"></label>
+          <label>Days * <input name="duration_days" type="number" min="1" max="120" value="5" required style="width:70px"></label>
+          <label>Base Price (₹) * <input name="base_price" type="number" min="0" step="0.01" required style="width:110px"></label>
+          <label>Advance (₹) * <input name="advance_amount" type="number" min="0" step="0.01" required style="width:105px"></label>
+          <label>GST % <input name="gst_pct" type="number" min="0" max="28" step="0.01" value="5" style="width:75px"></label>
+          <label style="display:flex;align-items:center;gap:4px;padding-bottom:6px"><input type="checkbox" name="is_featured"> Featured</label>
+          <label style="display:flex;align-items:center;gap:4px;padding-bottom:6px"><input type="checkbox" name="is_published"> Publish now</label>
+          <button type="submit" class="btn btn-sm">Create Trek</button>
+        </form>
       </div>
       <div class="table-wrap" id="tripsWrap"></div>
     </section>
@@ -894,6 +918,38 @@ document.getElementById("leadFilterPills").addEventListener("click", (e) => {
 document.getElementById("refreshLeadsBtn").addEventListener("click", loadLeads);
 
 /* ---------- TRIPS & BATCHES ---------- */
+document.getElementById("toggleTripFormBtn").addEventListener("click", () => {
+  const box = document.getElementById("tripCreateBox");
+  box.style.display = box.style.display === "none" ? "block" : "none";
+});
+
+document.getElementById("createTripForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const payload = {
+    title: f.title.value.trim(),
+    slug: f.slug.value.trim().toLowerCase(),
+    category: f.category.value.trim(),
+    scope: f.scope.value,
+    country: f.country.value.trim(),
+    duration_days: parseInt(f.duration_days.value, 10),
+    base_price: Number(f.base_price.value),
+    advance_amount: Number(f.advance_amount.value),
+    gst_pct: Number(f.gst_pct.value || 0),
+    is_featured: f.is_featured.checked,
+    is_published: f.is_published.checked,
+  };
+  try {
+    await api("/admin/trips", { method: "POST", body: payload });
+    f.reset();
+    document.getElementById("tripCreateBox").style.display = "none";
+    toast(`Created trek "${payload.title}".`);
+    loadTrips();
+  } catch (err) {
+    toast("Create failed: " + err.message);
+  }
+});
+
 async function loadTrips() {
   const wrap = document.getElementById("tripsWrap");
   wrap.innerHTML = `<div class="empty">Loading trips…</div>`;
@@ -901,7 +957,7 @@ async function loadTrips() {
     const trips = await api("/admin/trips");
     state.tripsCache = trips;
     if (!trips.length) {
-      wrap.innerHTML = `<div class="empty">No trips yet.</div>`;
+      wrap.innerHTML = `<div class="empty">No trips yet — click "+ Add Trek" above.</div>`;
       return;
     }
     wrap.innerHTML = `
