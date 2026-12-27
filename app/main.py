@@ -29,12 +29,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 _EXPIRY_INTERVAL_SECONDS = 300  # every 5 min
-_EXPIRY_TTL_MINUTES = 30        # release unpaid PENDING bookings older than 30 min
+_EXPIRY_TTL_MINUTES = 30  # release unpaid PENDING bookings older than 30 min
 
 
 async def _booking_expiry_loop() -> None:
     """Periodically release reserved seats on abandoned PENDING bookings."""
-    await asyncio.sleep(60)  # let startup / reload settle first
+    await asyncio.sleep(60)
     while True:
         try:
             async with session_scope() as db:
@@ -46,9 +46,20 @@ async def _booking_expiry_loop() -> None:
         await asyncio.sleep(_EXPIRY_INTERVAL_SECONDS)
 
 
+def _resolve_cors_origins() -> list[str]:
+    origins = [o.strip() for o in settings.allowed_origins_list if o.strip()]
+    is_prod = (settings.APP_ENV or "").strip().lower() == "production"
+    if is_prod and (not origins or "*" in origins):
+        raise RuntimeError(
+            "ALLOWED_ORIGINS must explicitly list production origins and cannot use '*'."
+        )
+    return origins or ["http://localhost:3000"]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting %s in %s mode", settings.APP_NAME, settings.APP_ENV)
+    _resolve_cors_origins()
     expiry_task = asyncio.create_task(_booking_expiry_loop())
     try:
         yield
@@ -60,22 +71,28 @@ async def lifespan(app: FastAPI):
         logger.info("Shutting down")
 
 
+is_prod_env = (settings.APP_ENV or "").strip().lower() == "production"
+docs_enabled = settings.DEBUG and not is_prod_env
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     description="Symphony of Summits — booking, payments (UPI QR), WhatsApp notifications.",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    docs_url="/docs" if docs_enabled else None,
+    redoc_url="/redoc" if docs_enabled else None,
+    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if docs_enabled else None,
     lifespan=lifespan,
 )
 
+cors_origins = _resolve_cors_origins()
+allow_wildcard = "*" in cors_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=cors_origins,
+    allow_credentials=not allow_wildcard,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key"],
 )
 
 
@@ -97,7 +114,6 @@ async def unhandled_exception(request: Request, exc: Exception):
     )
 
 
-# ---------------- ROUTERS ----------------
 api = settings.API_V1_PREFIX
 app.include_router(auth.router, prefix=api)
 app.include_router(trips.router, prefix=api)
@@ -116,7 +132,6 @@ async def root():
     return {
         "app": settings.APP_NAME,
         "status": "ok",
-        "docs": "/docs",
         "env": settings.APP_ENV,
     }
 
