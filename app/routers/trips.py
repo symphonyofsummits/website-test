@@ -1,15 +1,14 @@
 """Public catalog endpoints — trips, batches, filters."""
 from datetime import date
 from typing import List, Optional
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import Batch, Trip
-from app.models.enums import BatchStatus, Difficulty, TripCategory, TripScope
+from app.models.enums import Difficulty, TripCategory, TripScope
 from app.schemas.schemas import BatchOut, TripDetailOut, TripListOut
 
 router = APIRouter(prefix="/trips", tags=["trips"])
@@ -40,16 +39,15 @@ async def list_trips(
         stmt = stmt.where(Trip.is_featured.is_(True))
     if search:
         pattern = f"%{search.lower()}%"
-        stmt = stmt.where(or_(
-            func.lower(Trip.title).like(pattern),
-            func.lower(Trip.region).like(pattern),
-        ))
-
+        stmt = stmt.where(
+            or_(
+                func.lower(Trip.title).like(pattern),
+                func.lower(Trip.region).like(pattern),
+            )
+        )
     stmt = stmt.order_by(Trip.is_featured.desc(), Trip.created_at.desc())
     stmt = stmt.offset((page - 1) * per_page).limit(per_page)
-
-    rows = (await db.execute(stmt)).scalars().all()
-    return rows
+    return (await db.execute(stmt)).scalars().all()
 
 
 @router.get("/{slug}", response_model=TripDetailOut)
@@ -69,7 +67,9 @@ async def trip_batches(
     from_date: Optional[date] = Query(None),
     include_sold_out: bool = False,
 ):
-    trip = (await db.execute(select(Trip).where(Trip.slug == slug))).scalar_one_or_none()
+    trip = (
+        await db.execute(select(Trip).where(Trip.slug == slug, Trip.is_published.is_(True)))
+    ).scalar_one_or_none()
     if not trip:
         raise HTTPException(404, "Trip not found")
 
@@ -78,20 +78,26 @@ async def trip_batches(
         stmt = stmt.where(Batch.start_date >= from_date)
     else:
         stmt = stmt.where(Batch.start_date >= func.current_date())
-
     if not include_sold_out:
         stmt = stmt.where(Batch.status.notin_(["cancelled", "completed"]))
-
     stmt = stmt.order_by(Batch.start_date)
     rows = (await db.execute(stmt)).scalars().all()
-
-    return [BatchOut(
-        id=b.id, trip_id=b.trip_id, batch_code=b.batch_code,
-        start_date=b.start_date, end_date=b.end_date,
-        total_seats=b.total_seats, booked_seats=b.booked_seats,
-        reserved_seats=b.reserved_seats, price_override=b.price_override,
-        status=b.status, seats_available=b.seats_available,
-    ) for b in rows]
+    return [
+        BatchOut(
+            id=b.id,
+            trip_id=b.trip_id,
+            batch_code=b.batch_code,
+            start_date=b.start_date,
+            end_date=b.end_date,
+            total_seats=b.total_seats,
+            booked_seats=b.booked_seats,
+            reserved_seats=b.reserved_seats,
+            price_override=b.price_override,
+            status=b.status,
+            seats_available=b.seats_available,
+        )
+        for b in rows
+    ]
 
 
 @router.get("/by/upcoming", response_model=List[BatchOut])
@@ -111,12 +117,20 @@ async def all_upcoming_batches(
     if category:
         stmt = stmt.where(Trip.category == category.value)
     stmt = stmt.order_by(Batch.start_date).limit(limit)
-
     rows = (await db.execute(stmt)).all()
-    return [BatchOut(
-        id=b.id, trip_id=b.trip_id, batch_code=b.batch_code,
-        start_date=b.start_date, end_date=b.end_date,
-        total_seats=b.total_seats, booked_seats=b.booked_seats,
-        reserved_seats=b.reserved_seats, price_override=b.price_override,
-        status=b.status, seats_available=b.seats_available,
-    ) for b, _ in rows]
+    return [
+        BatchOut(
+            id=b.id,
+            trip_id=b.trip_id,
+            batch_code=b.batch_code,
+            start_date=b.start_date,
+            end_date=b.end_date,
+            total_seats=b.total_seats,
+            booked_seats=b.booked_seats,
+            reserved_seats=b.reserved_seats,
+            price_override=b.price_override,
+            status=b.status,
+            seats_available=b.seats_available,
+        )
+        for b, _ in rows
+    ]

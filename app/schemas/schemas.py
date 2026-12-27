@@ -4,12 +4,23 @@ from decimal import Decimal
 from typing import Any, List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator,model_validator
-
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.enums import (
-    BatchStatus, BookingStatus, Difficulty, Gender, IdProofType, LeadSource,
-    LeadStatus, PaymentMethod, PaymentStatus, TripCategory, TripScope, UserRole,GearCategory,RentalStatus
+    BatchStatus,
+    BookingStatus,
+    Difficulty,
+    GearCategory,
+    Gender,
+    IdProofType,
+    LeadSource,
+    LeadStatus,
+    PaymentMethod,
+    PaymentStatus,
+    RentalStatus,
+    TripCategory,
+    TripScope,
+    UserRole,
 )
 
 
@@ -237,6 +248,12 @@ class BatchCreate(BaseModel):
     pickup_point: Optional[str] = None
     dropoff_point: Optional[str] = None
 
+    @model_validator(mode="after")
+    def _validate_dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        return self
+
 
 # ---------------- BOOKING ----------------
 class TravellerIn(BaseModel):
@@ -394,7 +411,6 @@ class WhatsAppWebhookIn(BaseModel):
 class MessageOut(BaseModel):
     message: str
     detail: Optional[str] = None
-
 
 
 # ---------------- GEAR ----------------

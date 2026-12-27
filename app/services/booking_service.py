@@ -14,7 +14,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Batch, Booking, Coupon, Traveller, Trip, User
-from app.models.enums import BookingStatus, LeadSource
+from app.models.enums import BatchStatus, BookingStatus, LeadSource
 from app.schemas.schemas import BookingCreate
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,37 @@ def _to_utc(dt: datetime) -> datetime:
 def _validate_seats(seats: int) -> None:
     if seats <= 0 or seats > _SMALLINT_MAX:
         raise HTTPException(400, "Invalid seat count")
+
+
+def _enum_val(value) -> str:
+    return (value.value if hasattr(value, "value") else str(value)).lower()
+
+
+def _compute_batch_status(total_seats: int, booked_seats: int, reserved_seats: int) -> BatchStatus:
+    avail = total_seats - booked_seats - reserved_seats
+    if avail <= 0:
+        return BatchStatus.SOLD_OUT
+    if avail <= 3:
+        return BatchStatus.FEW_SEATS_LEFT
+    if avail <= total_seats * 0.3:
+        return BatchStatus.FILLING_FAST
+    return BatchStatus.OPEN
+
+
+async def _recompute_batch_status(db: AsyncSession, batch_id: UUID) -> None:
+    batch = (
+        await db.execute(
+            select(Batch)
+            .where(Batch.id == batch_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not batch:
+        return
+    if _enum_val(batch.status) in (BatchStatus.CANCELLED.value, BatchStatus.COMPLETED.value):
+        return
+    batch.status = _compute_batch_status(batch.total_seats, batch.booked_seats, batch.reserved_seats)
 
 
 async def _reserve_seats_atomic(db: AsyncSession, batch_id: UUID, seats: int) -> bool:
@@ -84,12 +115,8 @@ async def _apply_coupon(
     if coupon.usage_limit is not None and coupon.used_count >= coupon.usage_limit:
         raise HTTPException(400, "Coupon usage limit reached")
 
-    discount_type = (
-        coupon.discount_type.value
-        if hasattr(coupon.discount_type, "value")
-        else str(coupon.discount_type)
-    )
-    if discount_type.lower() == "percent":
+    discount_type = _enum_val(coupon.discount_type)
+    if discount_type == "percent":
         discount = (
             base_amount * Decimal(str(coupon.discount_value)) / Decimal("100")
         ).quantize(_TWO_DP)
@@ -127,7 +154,7 @@ async def create_booking(
 ) -> Booking:
     """
     Atomic booking creation:
-    1. Validate batch + trip existence
+    1. Validate batch (exists, open status, not in the past) + trip existence
     2. Lock batch row & reserve seats (SELECT FOR UPDATE inside DB function)
     3. Lock & apply coupon (if any), price out base + discount + GST
     4. Create booking + travellers (payment is a separate step)
@@ -140,6 +167,12 @@ async def create_booking(
     ).scalar_one_or_none()
     if not batch:
         raise HTTPException(404, "Batch not found")
+
+    batch_status = _enum_val(batch.status)
+    if batch_status in (BatchStatus.CANCELLED.value, BatchStatus.COMPLETED.value):
+        raise HTTPException(400, f"Cannot book a {batch_status} batch")
+    if batch.start_date < datetime.now(timezone.utc).date():
+        raise HTTPException(400, "Cannot book a past batch")
 
     trip = (
         await db.execute(select(Trip).where(Trip.id == batch.trip_id))
@@ -192,7 +225,6 @@ async def create_booking(
 
     # Guarantee exactly one lead traveller (first explicit is_lead, else index 0)
     lead_idx = next((i for i, tv in enumerate(payload.travellers) if tv.is_lead), 0)
-
     for i, tv in enumerate(payload.travellers):
         db.add(
             Traveller(
@@ -211,7 +243,6 @@ async def create_booking(
                 emergency_contact_phone=tv.emergency_contact_phone,
             )
         )
-
     await db.flush()
     return booking
 
@@ -264,7 +295,7 @@ async def confirm_booking(db: AsyncSession, booking: Booking, paid_amount: Decim
 
 
 async def cancel_booking(db: AsyncSession, booking: Booking, reason: str = "") -> Booking:
-    """Locks booking (and batch/coupon as needed), releases seats once, and marks cancelled."""
+    """Locks booking (and batch/coupon as needed), releases seats once, refreshes batch status."""
     locked = (
         await db.execute(
             select(Booking)
@@ -282,6 +313,7 @@ async def cancel_booking(db: AsyncSession, booking: Booking, reason: str = "") -
 
     if current == BookingStatus.PENDING:
         await _release_seats_atomic(db, locked.batch_id, locked.travellers_count)
+        await _recompute_batch_status(db, locked.batch_id)
         await _release_coupon_if_used(db, locked.coupon_id)
     elif current == BookingStatus.CONFIRMED:
         batch = (
@@ -294,6 +326,13 @@ async def cancel_booking(db: AsyncSession, booking: Booking, reason: str = "") -
         ).scalar_one_or_none()
         if batch:
             batch.booked_seats = max(batch.booked_seats - locked.travellers_count, 0)
+            if _enum_val(batch.status) not in (
+                BatchStatus.CANCELLED.value,
+                BatchStatus.COMPLETED.value,
+            ):
+                batch.status = _compute_batch_status(
+                    batch.total_seats, batch.booked_seats, batch.reserved_seats
+                )
     else:
         raise HTTPException(409, f"Cannot cancel a booking in '{current.value}' state")
 

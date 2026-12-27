@@ -68,6 +68,7 @@ CREATE TABLE users (
   email          CITEXT UNIQUE NOT NULL,
   phone          VARCHAR(20) UNIQUE,
   full_name      VARCHAR(120) NOT NULL,
+  password_hash  TEXT,
   dob            DATE,
   gender         gender_type,
   nationality    VARCHAR(60) DEFAULT 'Indian',

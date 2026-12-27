@@ -19,7 +19,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-WA_API = "https://graph.facebook.com/v21.0"
+WA_API = "https://graph.facebook.com/v24.0"
 
 
 def _get_credentials() -> Optional[Tuple[str, str]]:

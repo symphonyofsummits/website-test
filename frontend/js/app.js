@@ -52,14 +52,19 @@ function openQuote(subject) {
   if (!modal) return;
   modal.classList.add("open");
   const ta = modal.querySelector("textarea");
-  if (ta && subject) {
-    ta.placeholder = `Regarding ${subject} — tell us your dates, group size and requirements`;
+  if (ta) {
+    ta.placeholder = subject
+      ? `Regarding ${subject} — tell us your dates, group size and requirements`
+      : "Your requirements";
   }
-  modal.dataset.subject = subject || "";
+  if (subject) modal.dataset.subject = subject;
+  else delete modal.dataset.subject;
 }
 function closeQuote() {
   const modal = document.getElementById("modal");
-  if (modal) modal.classList.remove("open");
+  if (!modal) return;
+  modal.classList.remove("open");
+  delete modal.dataset.subject;
 }
 window.openQuote = openQuote;
 window.closeQuote = closeQuote;
@@ -76,6 +81,8 @@ async function submitQuote(e) {
     return el ? el.value.trim() : "";
   };
 
+  const modal = document.getElementById("modal");
+  const isFromModal = Boolean(modal && modal.classList.contains("open") && modal.contains(form));
   const travellersRaw = getField("travellers_count", 5);
   const ta = form.querySelector("textarea");
   const messageRaw = ta ? ta.value.trim() : "";
@@ -90,11 +97,10 @@ async function submitQuote(e) {
         ?.value || null,
     travellers_count: travellersRaw ? parseInt(travellersRaw, 10) || null : null,
     message: messageRaw,
-    source: "quote_modal",
+    source: isFromModal ? "quote_modal" : "website_form",
   };
 
-  const modal = document.getElementById("modal");
-  if (modal && modal.dataset.subject) {
+  if (isFromModal && modal.dataset.subject) {
     payload.message = `[${modal.dataset.subject}] ${payload.message}`.trim();
   }
 
@@ -102,7 +108,7 @@ async function submitQuote(e) {
   try {
     await window.SOS.Leads.create(payload);
     form.reset();
-    closeQuote();
+    if (isFromModal) closeQuote();
     toast("Thank you! We'll get back to you on WhatsApp shortly.");
   } catch (err) {
     toast("Sorry — " + err.message);
@@ -112,28 +118,66 @@ async function submitQuote(e) {
 }
 window.submitQuote = submitQuote;
 
-/* ---------- LOCATION BUTTON ---------- */
-const locBtn = document.getElementById("locationBtn");
-if (locBtn) {
-  locBtn.onclick = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        () => toast("Location enabled — we'll personalize recommendations."),
-        () => toast("Location permission not granted.")
-      );
-    } else {
-      toast("Location is not supported in this browser.");
-    }
+/* ---------- AUTO LOCATION PROMPT ---------- */
+function saveAndExposeLocation(pos) {
+  const coords = {
+    lat: Number(pos.coords.latitude.toFixed(5)),
+    lng: Number(pos.coords.longitude.toFixed(5)),
+    accuracy_m: Math.round(pos.coords.accuracy),
+    updated_at: new Date().toISOString(),
   };
+  window.SOS_LOCATION = coords;
+  try {
+    localStorage.setItem("sos_location", JSON.stringify(coords));
+  } catch {
+    // ignore storage errors (e.g. restricted private mode)
+  }
+  window.dispatchEvent(new CustomEvent("sos:location-updated", { detail: coords }));
 }
 
-/* ---------- MODAL BACKDROP CLICK ---------- */
+async function requestLocationOnLoad() {
+  if (!navigator.geolocation) return;
+
+  let state = "prompt";
+  if (navigator.permissions && typeof navigator.permissions.query === "function") {
+    try {
+      const status = await navigator.permissions.query({ name: "geolocation" });
+      state = status.state; // "granted" | "prompt" | "denied"
+    } catch {
+      // fall through and call getCurrentPosition directly
+    }
+  }
+
+  // Already blocked — browsers won't show the prompt again automatically
+  if (state === "denied") return;
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      saveAndExposeLocation(pos);
+      if (state === "prompt") {
+        toast("Location enabled — we'll personalize recommendations.");
+      }
+    },
+    () => {
+      // Silently ignore dismiss/deny so reloads aren't noisy
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
+  );
+}
+
+/* ---------- MODAL BACKDROP & ESC ---------- */
 const modal = document.getElementById("modal");
 if (modal) {
   modal.addEventListener("click", (e) => {
     if (e.target.id === "modal") closeQuote();
   });
 }
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const qModal = document.getElementById("modal");
+    if (qModal && qModal.classList.contains("open")) closeQuote();
+  }
+});
 
 /* ---------- TRIP CARDS & EVENT DELEGATION ---------- */
 const DEFAULT_TRIP_IMG =
@@ -212,9 +256,9 @@ async function loadFeaturedTrips() {
   }
 }
 
-/* ---------- CATEGORY CHIPS FILTER ---------- */
+/* ---------- TRIP CATEGORY CHIPS FILTER (scoped to #trips) ---------- */
 function wireChips() {
-  const chips = document.querySelectorAll(".chip");
+  const chips = document.querySelectorAll("#trips .chip");
   const grid = document.getElementById("tripsGrid");
   if (!grid) return;
 
@@ -237,6 +281,69 @@ function wireChips() {
         toast("Could not load trips: " + err.message);
       }
     });
+  });
+
+  // Visual toggle only for Packages chips so they do not overwrite #tripsGrid
+  const pkgChips = document.querySelectorAll("#packages .chip");
+  pkgChips.forEach((c) => {
+    c.addEventListener("click", () => {
+      pkgChips.forEach((x) => x.classList.remove("active"));
+      c.classList.add("active");
+    });
+  });
+}
+
+/* ---------- QUICK SEARCH BAR ---------- */
+function wireSearchBar() {
+  const bar = document.querySelector(".searchbar");
+  const grid = document.getElementById("tripsGrid");
+  if (!bar || !grid) return;
+  const btn = bar.querySelector("button");
+  const selects = bar.querySelectorAll("select");
+  if (!btn || selects.length < 3) return;
+
+  btn.removeAttribute("onclick");
+  btn.addEventListener("click", async () => {
+    const regionVal = selects[0].value.trim();
+    const typeVal = selects[1].value.trim().toLowerCase();
+    const diffVal = selects[2].value.trim().toLowerCase();
+
+    const params = {};
+    if (regionVal && regionVal.toLowerCase() !== "himalayas") {
+      params.region = regionVal;
+    }
+    const categoryMap = {
+      trek: "trek",
+      expedition: "expedition",
+      pilgrimage: "pilgrimage",
+      package: "package",
+    };
+    if (categoryMap[typeVal]) params.category = categoryMap[typeVal];
+    if (diffVal && diffVal !== "all levels") params.difficulty = diffVal;
+
+    const tripsSection = document.getElementById("trips");
+    if (tripsSection) tripsSection.scrollIntoView({ behavior: "smooth" });
+
+    document.querySelectorAll("#trips .chip").forEach((x) => x.classList.remove("active"));
+    try {
+      const trips = await window.SOS.Trips.list(params);
+      if (!trips || !trips.length) {
+        grid.innerHTML = `<p style="grid-column:1/-1;text-align:center;color:var(--muted)">No trips matched those search filters.</p>`;
+      } else {
+        grid.innerHTML = trips.map(tripCardHTML).join("");
+      }
+    } catch (err) {
+      toast("Could not search trips: " + err.message);
+    }
+  });
+}
+
+/* ---------- STORIES CTA ---------- */
+function wireStoriesLink() {
+  const btn = document.querySelector("#stories .social button");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    window.location.href = "pages/blog.html";
   });
 }
 
@@ -542,6 +649,9 @@ document.addEventListener("DOMContentLoaded", () => {
   hydrateCurrentUser();
   loadFeaturedTrips();
   wireChips();
+  wireSearchBar();
+  wireStoriesLink();
   loadInstagram();
   wireNewsletter();
+  requestLocationOnLoad();
 });

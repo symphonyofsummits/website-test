@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +26,7 @@ async def whatsapp_verify(
     result = whatsapp_service.verify_webhook_challenge(hub_mode, hub_token, hub_challenge)
     if result is None:
         raise HTTPException(403, "Verification failed")
-    return int(result)
+    return PlainTextResponse(content=str(result))
 
 
 @router.post("/whatsapp")
@@ -34,23 +35,29 @@ async def whatsapp_receive(request: Request, db: AsyncSession = Depends(get_db))
     Inbound WhatsApp events — delivery status updates and user replies.
     Updates notification rows (status/delivered/read) accordingly.
     """
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Invalid JSON payload")
+
     events = whatsapp_service.parse_webhook_event(payload)
+    mapping = {
+        "sent": NotificationStatus.SENT,
+        "delivered": NotificationStatus.DELIVERED,
+        "read": NotificationStatus.READ,
+        "failed": NotificationStatus.FAILED,
+    }
 
     for ev in events:
         if ev["type"] == "status" and ev.get("message_id"):
             notif = (
-                await db.execute(select(Notification).where(
-                    Notification.provider_message_id == ev["message_id"]
-                ))
+                await db.execute(
+                    select(Notification).where(
+                        Notification.provider_message_id == ev["message_id"]
+                    )
+                )
             ).scalar_one_or_none()
             if notif:
-                mapping = {
-                    "sent": NotificationStatus.SENT,
-                    "delivered": NotificationStatus.DELIVERED,
-                    "read": NotificationStatus.READ,
-                    "failed": NotificationStatus.FAILED,
-                }
                 new_status = mapping.get(ev["status"])
                 if new_status:
                     notif.status = new_status

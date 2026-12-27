@@ -2,7 +2,8 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -24,11 +25,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/signup", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 async def signup(payload: SignupIn, db: AsyncSession = Depends(get_db)):
-    existing = (
-        await db.execute(select(User).where(User.email == payload.email))
-    ).scalar_one_or_none()
-    if existing:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+    existing_rows = (
+        await db.execute(
+            select(User).where(
+                or_(User.email == payload.email, User.phone == payload.phone)
+            )
+        )
+    ).scalars().all()
+    if existing_rows:
+        if any(u.email.lower() == str(payload.email).lower() for u in existing_rows):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Phone number already registered")
 
     user = User(
         email=payload.email,
@@ -38,7 +45,14 @@ async def signup(payload: SignupIn, db: AsyncSession = Depends(get_db)):
         role=UserRole.CUSTOMER,
     )
     db.add(user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        err_text = str(getattr(exc, "orig", exc)).lower()
+        if "phone" in err_text:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Phone number already registered")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email or phone already registered")
 
     return TokenOut(
         access_token=create_access_token(user.id),
@@ -54,7 +68,6 @@ async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
             select(User).where(User.email == payload.email, User.is_active.is_(True))
         )
     ).scalar_one_or_none()
-
     if (
         not user
         or not user.password_hash

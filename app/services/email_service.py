@@ -418,3 +418,24 @@ async def send_admin_booking_alert(
         _layout("Admin Booking Alert", body),
         plain,
     )
+
+
+async def send_lead_acknowledgement_email(
+    email: str,
+    name: str,
+    trip_title: str = "General Enquiry",
+) -> bool:
+    topic = (trip_title or "General Enquiry").strip() or "General Enquiry"
+    rows = [("Enquiry Topic", escape(topic))]
+    body = (
+        f"<p style='margin:0 0 14px;'>Hi {escape(name or 'Traveller')},</p>"
+        f"<p style='margin:0 0 14px;'>Thanks for reaching out to {escape(_brand_name())}. "
+        f"We've received your enquiry and our team will share details shortly.</p>"
+        f"{_detail_rows(rows)}"
+    )
+    subject = f"We received your enquiry — {topic}"
+    plain = (
+        f"Hi {name or 'Traveller'}, we've received your enquiry regarding {topic}. "
+        f"Our team will get back to you shortly."
+    )
+    return await send_email(email, subject, _layout("Enquiry Received", body), plain)
