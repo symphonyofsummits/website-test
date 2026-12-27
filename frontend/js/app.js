@@ -26,10 +26,12 @@ function safeUrl(url, fallback = "#") {
   }
 }
 
-// Nav scroll state
+// Nav scroll state (sync immediately in case page loads scrolled)
 const nav = document.getElementById("nav");
 if (nav) {
-  window.addEventListener("scroll", () => nav.classList.toggle("scrolled", window.scrollY > 40));
+  const syncNavScroll = () => nav.classList.toggle("scrolled", window.scrollY > 40);
+  syncNavScroll();
+  window.addEventListener("scroll", syncNavScroll, { passive: true });
 }
 
 /* ---------- TOAST ---------- */
@@ -238,49 +240,235 @@ function wireChips() {
   });
 }
 
-/* ---------- NAV ACCOUNT CONTROLS ---------- */
+/* ---------- NAV ACCOUNT CONTROLS (top-right inside .nav-actions) ---------- */
+let _navAuthGlobalWired = false;
+
+function ensureNavAuthStyles() {
+  if (document.getElementById("sosNavAuthStyles")) return;
+  const style = document.createElement("style");
+  style.id = "sosNavAuthStyles";
+  style.textContent = `
+    #sosNavAuth {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    #nav .sos-nav-auth-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+    #nav .sos-nav-auth-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(244, 123, 32, 0.8);
+    }
+    #nav .sos-nav-auth-btn:focus-visible {
+      outline: 2px solid #f47b20;
+      outline-offset: 2px;
+    }
+    #nav.scrolled .sos-nav-auth-btn {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      color: #0f172a;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    #nav.scrolled .sos-nav-auth-btn:hover {
+      background: #fff3e8;
+      border-color: #f47b20;
+      color: #c2410c;
+    }
+    #sosNavAuth .sos-auth-menu {
+      position: absolute;
+      top: calc(100% + 10px);
+      right: 0;
+      min-width: 215px;
+      padding: 6px;
+      border-radius: 14px;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      box-shadow: 0 18px 40px rgba(2, 6, 23, 0.24);
+      z-index: 200;
+      display: grid;
+      gap: 2px;
+      text-align: left;
+    }
+    #sosNavAuth .sos-auth-menu[hidden] { display: none; }
+    #sosNavAuth .sos-auth-menu-head {
+      padding: 9px 11px 8px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    #sosNavAuth .sos-auth-menu-head strong {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.3;
+    }
+    #sosNavAuth .sos-auth-menu-head small {
+      display: block;
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 2px;
+      word-break: break-word;
+    }
+    #sosNavAuth .sos-auth-menu-item {
+      width: 100%;
+      padding: 9px 11px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: #1e293b;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    #sosNavAuth .sos-auth-menu-item:hover {
+      background: #fff3e8;
+      color: #c2410c;
+    }
+    #sosNavAuth .sos-auth-menu-item.danger {
+      color: #b91c1c;
+      margin-top: 2px;
+      border-top: 1px solid #f1f5f9;
+      border-radius: 0 0 9px 9px;
+      padding-top: 10px;
+    }
+    #sosNavAuth .sos-auth-menu-item.danger:hover {
+      background: #fef2f2;
+      color: #991b1b;
+    }
+    @media (max-width: 640px) {
+      #nav .sos-nav-auth-btn {
+        padding: 7px 11px;
+        font-size: 12.5px;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function closeNavAuthMenu() {
+  const menu = document.getElementById("sosAuthMenu");
+  const trigger = document.getElementById("sosAccountMenuBtn");
+  if (menu) menu.hidden = true;
+  if (trigger) trigger.setAttribute("aria-expanded", "false");
+}
+
+function wireNavAuthGlobalListeners() {
+  if (_navAuthGlobalWired) return;
+  _navAuthGlobalWired = true;
+  document.addEventListener("click", (e) => {
+    const slot = document.getElementById("sosNavAuth");
+    if (slot && !slot.contains(e.target)) closeNavAuthMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeNavAuthMenu();
+  });
+}
+
 function renderNavAuthControls() {
-  const links = document.querySelector("#nav .links") || document.getElementById("nav");
-  if (!links) return;
+  ensureNavAuthStyles();
+  wireNavAuthGlobalListeners();
 
   let slot = document.getElementById("sosNavAuth");
   if (!slot) {
+    const actions = document.querySelector("#nav .nav-actions") || document.getElementById("nav");
+    if (!actions) return;
     slot = document.createElement("span");
     slot.id = "sosNavAuth";
-    slot.style.cssText = "display:inline-flex;align-items:center;gap:12px;margin-left:8px";
-    links.appendChild(slot);
+    const ctaBtn = actions.querySelector(".btn");
+    if (ctaBtn && actions.contains(ctaBtn)) actions.insertBefore(slot, ctaBtn);
+    else actions.appendChild(slot);
   }
 
-  const loggedIn = Boolean(window.SOS.authStore.get());
+  const userIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+  const chevronIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+
+  const loggedIn = Boolean(window.SOS && window.SOS.authStore && window.SOS.authStore.get());
   if (loggedIn) {
     const user = window.SOS.authStore.getUser();
-    const label = user && user.full_name ? user.full_name.split(" ")[0] : "My Bookings";
+    const fullName = user && user.full_name ? String(user.full_name).trim() : "";
+    const firstName = fullName ? fullName.split(/\s+/)[0] : "Account";
+    const email = user && user.email ? String(user.email).trim() : "";
+
     slot.innerHTML = `
-      <a href="#my-bookings" id="sosMyBookingsLink">${sosEscape(label)} · Bookings</a>
-      <a href="#logout" id="sosLogoutLink" style="opacity:.75">Logout</a>`;
-    slot.querySelector("#sosMyBookingsLink").onclick = (e) => {
-      e.preventDefault();
-      if (typeof window.openMyBookings === "function") window.openMyBookings();
-    };
-    slot.querySelector("#sosLogoutLink").onclick = (e) => {
-      e.preventDefault();
+      <button type="button" class="sos-nav-auth-btn" id="sosAccountMenuBtn" aria-haspopup="menu" aria-expanded="false">
+        ${userIcon}
+        <span>${sosEscape(firstName)}</span>
+        ${chevronIcon}
+      </button>
+      <div class="sos-auth-menu" id="sosAuthMenu" role="menu" hidden>
+        ${(fullName || email) ? `
+          <div class="sos-auth-menu-head">
+            ${fullName ? `<strong>${sosEscape(fullName)}</strong>` : ""}
+            ${email ? `<small>${sosEscape(email)}</small>` : ""}
+          </div>` : ""}
+        <button type="button" class="sos-auth-menu-item" role="menuitem" id="sosMenuBookings">My Trek Bookings</button>
+        <button type="button" class="sos-auth-menu-item" role="menuitem" id="sosMenuGear">Gear Rentals</button>
+        <button type="button" class="sos-auth-menu-item danger" role="menuitem" id="sosMenuLogout">Logout</button>
+      </div>`;
+
+    const menuBtn = slot.querySelector("#sosAccountMenuBtn");
+    const menu = slot.querySelector("#sosAuthMenu");
+
+    menuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      menuBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+    slot.querySelector("#sosMenuBookings").addEventListener("click", () => {
+      closeNavAuthMenu();
+      if (typeof window.openMyBookings === "function") window.openMyBookings("bookings");
+    });
+    slot.querySelector("#sosMenuGear").addEventListener("click", () => {
+      closeNavAuthMenu();
+      if (typeof window.openMyBookings === "function") window.openMyBookings("gear");
+    });
+    slot.querySelector("#sosMenuLogout").addEventListener("click", () => {
+      closeNavAuthMenu();
       window.SOS.Auth.logout();
       toast("Logged out.");
-    };
+    });
   } else {
-    slot.innerHTML = `<a href="#login" id="sosLoginLink">Login</a>`;
-    slot.querySelector("#sosLoginLink").onclick = (e) => {
-      e.preventDefault();
-      if (typeof window.openLoginModal === "function") window.openLoginModal();
-    };
+    slot.innerHTML = `
+      <button type="button" class="sos-nav-auth-btn" id="sosLoginBtn">
+        ${userIcon}
+        <span>Login</span>
+      </button>`;
+    slot.querySelector("#sosLoginBtn").addEventListener("click", () => {
+      if (typeof window.openLoginModal === "function") window.openLoginModal({ mode: "login" });
+    });
   }
 }
 
 async function hydrateCurrentUser() {
-  if (!window.SOS.authStore.get()) return;
+  if (!window.SOS || !window.SOS.authStore || !window.SOS.authStore.get()) return;
   try {
     const me = await window.SOS.Auth.me();
     window.SOS.authStore.setUser(me);
+    renderNavAuthControls();
   } catch {
     // 401 is already cleared by api.js
   }

@@ -121,6 +121,293 @@ function _ensureStyles() {
     .sos-qty button:disabled { opacity: .45; cursor: not-allowed; }
     .sos-gear-bar { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
     .sos-gear-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; margin: 0 auto 8px; display: block; }
+
+    /* ---- Upgraded Login / Sign Up Modal ---- */
+    #loginModal.modal.open {
+      background: rgba(6, 11, 20, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .modal-card.sos-modal-card.sos-auth-card {
+      max-width: 440px;
+      width: 92vw;
+      padding: 0;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 28px 65px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      animation: sosAuthPop 0.2s ease-out;
+    }
+    @keyframes sosAuthPop {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .sos-auth-hero {
+      position: relative;
+      padding: 24px 28px 34px;
+      background: radial-gradient(circle at 85% 15%, rgba(244, 123, 32, 0.28), transparent 48%),
+                  linear-gradient(155deg, #0b1320 0%, #162235 60%, #1c2d42 100%);
+      color: #ffffff;
+      overflow: hidden;
+    }
+    .sos-auth-brand {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.85);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sos-auth-brand span { color: #f47b20; }
+    .sos-auth-hero h2 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      line-height: 1.2;
+      padding-right: 36px;
+    }
+    .sos-auth-sub {
+      margin: 8px 0 0;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: rgba(226, 232, 240, 0.86);
+      max-width: 340px;
+    }
+    .sos-auth-ridge {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      width: 100%;
+      height: 28px;
+      display: block;
+      pointer-events: none;
+    }
+    .modal-card.sos-auth-card > .close {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      z-index: 5;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      font-size: 20px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+    }
+    .modal-card.sos-auth-card > .close:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.35);
+      transform: scale(1.04);
+    }
+    .modal-card.sos-auth-card > .close:focus-visible {
+      outline: 2px solid #f47b20;
+      outline-offset: 2px;
+    }
+    .sos-auth-body {
+      padding: 18px 28px 24px;
+      background: #ffffff;
+    }
+    .sos-auth-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 12px;
+      background: #f1f5f9;
+      margin-bottom: 18px;
+    }
+    .sos-auth-seg {
+      border: none;
+      background: transparent;
+      padding: 9px 12px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #64748b;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .sos-auth-seg:hover { color: #0f172a; }
+    .sos-auth-seg:focus { outline: none; }
+    .sos-auth-seg:focus-visible { outline: 2px solid #f47b20; outline-offset: 1px; }
+    .sos-auth-seg.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+    .sos-auth-form {
+      display: grid;
+      gap: 13px;
+    }
+    .sos-auth-signup-wrap {
+      display: grid;
+      gap: 13px;
+    }
+    .sos-field {
+      display: grid;
+      gap: 5px;
+    }
+    .sos-field label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      letter-spacing: 0.01em;
+    }
+    .sos-field-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .sos-field-icon {
+      position: absolute;
+      left: 13px;
+      width: 17px;
+      height: 17px;
+      color: #94a3b8;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sos-field-wrap:focus-within .sos-field-icon { color: #d96414; }
+    .sos-auth-input {
+      width: 100%;
+      height: 44px;
+      padding: 0 13px 0 40px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      color: #0f172a;
+      font: inherit;
+      font-size: 14px;
+      box-sizing: border-box;
+      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    .sos-auth-input.has-toggle { padding-right: 42px; }
+    .sos-auth-input::placeholder { color: #94a3b8; }
+    .sos-auth-input:hover { border-color: #cbd5e1; }
+    .sos-auth-input:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: #f47b20;
+      box-shadow: 0 0 0 3px rgba(244, 123, 32, 0.14);
+    }
+    .sos-pwd-toggle {
+      position: absolute;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #64748b;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .sos-pwd-toggle:hover { background: #e2e8f0; color: #0f172a; }
+    .sos-pwd-toggle:focus-visible { outline: 2px solid #f47b20; outline-offset: 1px; }
+    .sos-field-hint {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 1px;
+    }
+    .sos-auth-err {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .sos-auth-err[hidden] { display: none; }
+    .sos-auth-submit {
+      width: 100%;
+      height: 46px;
+      margin-top: 4px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f47b20 0%, #d96414 100%);
+      color: #ffffff;
+      font: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      box-shadow: 0 8px 18px rgba(244, 123, 32, 0.28);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .sos-auth-submit:hover:not(:disabled) {
+      filter: brightness(1.04);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 24px rgba(244, 123, 32, 0.34);
+    }
+    .sos-auth-submit:active:not(:disabled) { transform: translateY(0); }
+    .sos-auth-submit:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .sos-auth-submit:focus-visible { outline: 2px solid #0f172a; outline-offset: 2px; }
+    .sos-auth-foot {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid #f1f5f9;
+      text-align: center;
+      font-size: 13px;
+      color: #475569;
+    }
+    .sos-auth-link {
+      border: none;
+      background: none;
+      padding: 0;
+      margin-left: 4px;
+      font: inherit;
+      font-weight: 700;
+      color: #c2410c;
+      cursor: pointer;
+    }
+    .sos-auth-link:hover { text-decoration: underline; }
+    .sos-auth-legal {
+      margin: 10px 0 0;
+      text-align: center;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #94a3b8;
+    }
+    .sos-auth-legal a {
+      color: #64748b;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .sos-auth-legal a:hover { color: #c2410c; }
+    @media (max-width: 480px) {
+      .sos-auth-hero { padding: 22px 22px 32px; }
+      .sos-auth-body { padding: 16px 22px 22px; }
+    }
   `;
   document.head.appendChild(style);
 }
@@ -519,61 +806,160 @@ window.openPaymentQR = openPaymentQR;
 
 /* ---------- 4. LOGIN / SIGNUP MODAL ---------- */
 function openLoginModal({ mode = "login", onSuccess = null } = {}) {
-  let activeMode = mode;
+  let activeMode = mode === "signup" ? "signup" : "login";
+  const pagesPrefix = window.location.pathname.includes("/pages/") ? "" : "pages/";
+
+  const iconUser = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+  const iconPhone = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+  const iconMail = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
+  const iconLock = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+  const iconEye = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const iconEyeOff = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`;
+  const iconAlert = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
 
   const { overlay, close } = _openModal(
     "loginModal",
-    `<div class="kicker">Account</div>
-     <h2 id="sosAuthTitle">Welcome back</h2>
-     <div class="sos-tabs">
-       <button type="button" class="sos-tab" data-mode="login">Login</button>
-       <button type="button" class="sos-tab" data-mode="signup">Sign Up</button>
+    `<div class="sos-auth-hero">
+       <div class="sos-auth-brand">SYMPHONY OF <span>SUMMITS</span></div>
+       <h2 id="sosAuthTitle">Welcome back</h2>
+       <p class="sos-auth-sub" id="sosAuthSub">Access your trek bookings, UPI receipts and rented gear.</p>
+       <svg class="sos-auth-ridge" viewBox="0 0 440 28" preserveAspectRatio="none" aria-hidden="true">
+         <path d="M0,28 L0,18 L68,6 L124,18 L194,2 L262,17 L328,8 L388,19 L440,11 L440,28 Z" fill="#ffffff" fill-opacity="0.12"/>
+         <path d="M0,28 L0,24 L82,14 L152,22 L226,10 L298,21 L366,13 L440,23 L440,28 Z" fill="#ffffff"/>
+       </svg>
      </div>
-     <form class="sos-form" id="sosAuthForm">
-       <div id="sosSignupFields" style="display:none;gap:10px">
-         <input class="sos-input" name="full_name" placeholder="Full name">
-         <input class="sos-input" name="phone" placeholder="Phone (+91…)">
+     <div class="sos-auth-body">
+       <div class="sos-auth-switch" role="tablist" aria-label="Account mode">
+         <button type="button" class="sos-auth-seg" role="tab" data-mode="login">Login</button>
+         <button type="button" class="sos-auth-seg" role="tab" data-mode="signup">Sign Up</button>
        </div>
-       <input class="sos-input" type="email" name="email" placeholder="Email" required autocomplete="email">
-       <input class="sos-input" type="password" name="password" placeholder="Password" required autocomplete="current-password">
-       <div class="sos-err" id="sosAuthErr"></div>
-       <button type="submit" class="btn" id="sosAuthSubmit">Login</button>
-     </form>`
+       <form class="sos-auth-form" id="sosAuthForm">
+         <div class="sos-auth-signup-wrap" id="sosSignupFields" style="display:none">
+           <div class="sos-field">
+             <label for="sosAuthName">Full name</label>
+             <div class="sos-field-wrap">
+               <span class="sos-field-icon">${iconUser}</span>
+               <input class="sos-auth-input" id="sosAuthName" name="full_name" placeholder="e.g. Aarav Sharma" autocomplete="name">
+             </div>
+           </div>
+           <div class="sos-field">
+             <label for="sosAuthPhone">Mobile number</label>
+             <div class="sos-field-wrap">
+               <span class="sos-field-icon">${iconPhone}</span>
+               <input class="sos-auth-input" id="sosAuthPhone" type="tel" name="phone" placeholder="+91 98765 43210" autocomplete="tel">
+             </div>
+           </div>
+         </div>
+         <div class="sos-field">
+           <label for="sosAuthEmail">Email address</label>
+           <div class="sos-field-wrap">
+             <span class="sos-field-icon">${iconMail}</span>
+             <input class="sos-auth-input" id="sosAuthEmail" type="email" name="email" placeholder="you@example.com" required autocomplete="email">
+           </div>
+         </div>
+         <div class="sos-field">
+           <label for="sosAuthPwd">Password</label>
+           <div class="sos-field-wrap">
+             <span class="sos-field-icon">${iconLock}</span>
+             <input class="sos-auth-input has-toggle" id="sosAuthPwd" type="password" name="password" placeholder="Enter your password" required autocomplete="current-password">
+             <button type="button" class="sos-pwd-toggle" id="sosPwdToggle" aria-label="Show password">${iconEye}</button>
+           </div>
+           <span class="sos-field-hint" id="sosPwdHint" hidden>Use a strong password (8+ characters recommended).</span>
+         </div>
+         <div class="sos-auth-err" id="sosAuthErr" role="alert" hidden>${iconAlert}<span id="sosAuthErrText"></span></div>
+         <button type="submit" class="sos-auth-submit" id="sosAuthSubmit">Login</button>
+       </form>
+       <div class="sos-auth-foot" id="sosAuthFoot"></div>
+       <p class="sos-auth-legal">
+         By continuing, you agree to our
+         <a href="${pagesPrefix}terms.html" target="_blank" rel="noopener noreferrer">Terms</a> &amp;
+         <a href="${pagesPrefix}privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+       </p>
+     </div>`,
+    "sos-auth-card"
   );
 
   const form = overlay.querySelector("#sosAuthForm");
   const signupWrap = overlay.querySelector("#sosSignupFields");
   const titleEl = overlay.querySelector("#sosAuthTitle");
+  const subEl = overlay.querySelector("#sosAuthSub");
   const submitBtn = overlay.querySelector("#sosAuthSubmit");
-  const errEl = overlay.querySelector("#sosAuthErr");
+  const errBox = overlay.querySelector("#sosAuthErr");
+  const errText = overlay.querySelector("#sosAuthErrText");
+  const pwdInput = overlay.querySelector("#sosAuthPwd");
+  const pwdToggle = overlay.querySelector("#sosPwdToggle");
+  const pwdHint = overlay.querySelector("#sosPwdHint");
+  const footEl = overlay.querySelector("#sosAuthFoot");
+
+  function showErr(msg) {
+    if (!msg) {
+      errText.textContent = "";
+      errBox.hidden = true;
+      return;
+    }
+    errText.textContent = msg;
+    errBox.hidden = false;
+  }
 
   function setMode(next) {
-    activeMode = next;
-    errEl.textContent = "";
-    overlay.querySelectorAll(".sos-tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.mode === next);
+    activeMode = next === "signup" ? "signup" : "login";
+    showErr("");
+    overlay.querySelectorAll(".sos-auth-seg").forEach((t) => {
+      const isActive = t.dataset.mode === activeMode;
+      t.classList.toggle("active", isActive);
+      t.setAttribute("aria-selected", isActive ? "true" : "false");
     });
-    const isSignup = next === "signup";
+
+    const isSignup = activeMode === "signup";
     signupWrap.style.display = isSignup ? "grid" : "none";
     form.full_name.required = isSignup;
     form.phone.required = isSignup;
-    form.password.autocomplete = isSignup ? "new-password" : "current-password";
+    pwdInput.autocomplete = isSignup ? "new-password" : "current-password";
+    pwdInput.placeholder = isSignup ? "Create a password" : "Enter your password";
+    pwdHint.hidden = !isSignup;
+
     titleEl.textContent = isSignup ? "Create your account" : "Welcome back";
+    subEl.textContent = isSignup
+      ? "Book Himalayan departures, manage UPI receipts and rent trekking gear."
+      : "Access your trek bookings, UPI receipts and rented gear.";
     submitBtn.textContent = isSignup ? "Create Account" : "Login";
+
+    footEl.innerHTML = isSignup
+      ? `Already have an account?<button type="button" class="sos-auth-link" data-switch-mode="login">Login</button>`
+      : `New to Symphony of Summits?<button type="button" class="sos-auth-link" data-switch-mode="signup">Create an account</button>`;
+
+    const switchLink = footEl.querySelector("[data-switch-mode]");
+    if (switchLink) {
+      switchLink.addEventListener("click", () => setMode(switchLink.dataset.switchMode));
+    }
   }
 
-  overlay.querySelectorAll(".sos-tab").forEach((t) => {
+  pwdToggle.addEventListener("click", () => {
+    const showing = pwdInput.type === "text";
+    pwdInput.type = showing ? "password" : "text";
+    pwdToggle.innerHTML = showing ? iconEye : iconEyeOff;
+    pwdToggle.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+  });
+
+  overlay.querySelectorAll(".sos-auth-seg").forEach((t) => {
     t.addEventListener("click", () => setMode(t.dataset.mode));
   });
   setMode(activeMode);
 
+  setTimeout(() => {
+    const focusTarget = activeMode === "signup" ? form.full_name : form.email;
+    if (focusTarget) focusTarget.focus();
+  }, 40);
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    errEl.textContent = "";
+    showErr("");
     const email = form.email.value.trim();
-    const password = form.password.value;
+    const password = pwdInput.value;
 
     submitBtn.disabled = true;
+    const prevLabel = submitBtn.textContent;
+    submitBtn.textContent = activeMode === "signup" ? "Creating account…" : "Signing in…";
     try {
       const tokens =
         activeMode === "signup"
@@ -596,9 +982,10 @@ function openLoginModal({ mode = "login", onSuccess = null } = {}) {
       toast(activeMode === "signup" ? "Account created!" : "Logged in successfully");
       if (typeof onSuccess === "function") onSuccess();
     } catch (err) {
-      errEl.textContent = err.message;
+      showErr(err.message || "Something went wrong. Please try again.");
     } finally {
       submitBtn.disabled = false;
+      submitBtn.textContent = prevLabel;
     }
   });
 }
